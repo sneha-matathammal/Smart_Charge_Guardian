@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 from winotify import Notification, audio
 
 from battery_logger import log_battery_data
-from config import CHARGE_LIMIT, CHECK_INTERVAL
+from config import get_charge_limit, CHECK_INTERVAL
 
 
 # ==========================================
@@ -22,15 +22,17 @@ from config import CHARGE_LIMIT, CHECK_INTERVAL
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_FILE = os.path.join(BASE_DIR, "dashboard.py")
-ALERT_SOUND = os.path.join(BASE_DIR, "alert.wav")
+
+if getattr(sys, "frozen", False):
+    ALERT_SOUND = os.path.join(sys._MEIPASS, "alert.wav")
+else:
+    ALERT_SOUND = os.path.join(BASE_DIR, "alert.wav")
 
 CHECK_DELAY = 2
 
 stop_event = threading.Event()
 alert_triggered = False
 
-
-# Ensure CSV logging uses the project folder
 os.chdir(BASE_DIR)
 
 
@@ -42,10 +44,10 @@ def monitor_battery():
 
     global alert_triggered
 
-    last_log_time = 0
-
     print("Smart Charge Guardian background monitor started.")
-    print(f"Charging alert threshold: {CHARGE_LIMIT}%")
+    print(f"Charging alert threshold: {get_charge_limit()}%")
+
+    last_log_time = 0
 
     while not stop_event.is_set():
 
@@ -54,43 +56,43 @@ def monitor_battery():
             battery = psutil.sensors_battery()
 
             if battery is None:
-                print("Battery information unavailable.")
-                stop_event.wait(CHECK_DELAY)
-                continue
 
-            percentage = battery.percent
-            charging = battery.power_plugged
-
-            print(
-                f"Battery: {percentage}% | "
-                f"Charger connected: {charging}"
-            )
-
-            current_time = time.monotonic()
-
-            # Record battery activity
-            if current_time - last_log_time >= CHECK_INTERVAL:
-
-                log_battery_data(
-                    percentage,
-                    charging
-                )
-
-                last_log_time = current_time
-
-            # Check charging threshold
-            if charging and percentage >= CHARGE_LIMIT:
-
-                if not alert_triggered:
-
-                    send_alert(percentage)
-                    alert_triggered = True
+                print("Battery information is unavailable.")
 
             else:
 
-                # Allow another alert after battery
-                # falls below threshold or charger is removed.
-                alert_triggered = False
+                percentage = int(battery.percent)
+                charging = battery.power_plugged
+                current_time = time.time()
+
+                print(
+                    f"Battery: {percentage}% | "
+                    f"Charger connected: {charging}"
+                )
+
+                # Record battery activity
+                if current_time - last_log_time >= CHECK_INTERVAL:
+
+                    log_battery_data(
+                        percentage,
+                        charging
+                    )
+
+                    last_log_time = current_time
+
+                # Check charging threshold
+                if charging and percentage >= get_charge_limit():
+
+                    if not alert_triggered:
+
+                        send_alert(percentage)
+                        alert_triggered = True
+
+                else:
+
+                    # Allow another alert after battery
+                    # falls below threshold or charger is removed.
+                    alert_triggered = False
 
         except Exception as error:
 
@@ -176,12 +178,38 @@ def open_dashboard(icon, item):
 
     try:
 
-        subprocess.Popen(
-            [sys.executable, DASHBOARD_FILE],
-            cwd=BASE_DIR
-        )
+        if getattr(sys, "frozen", False):
 
-        print("Dashboard opened.")
+            monitor_dir = os.path.dirname(sys.executable)
+            dist_dir = os.path.dirname(monitor_dir)
+
+            dashboard_exe = os.path.join(
+                dist_dir,
+                "SmartChargeGuardian",
+                "SmartChargeGuardian.exe"
+            )
+
+            if os.path.exists(dashboard_exe):
+
+                subprocess.Popen(
+                    [dashboard_exe],
+                    cwd=os.path.dirname(dashboard_exe)
+                )
+
+                print("Dashboard opened.")
+
+            else:
+
+                print("Dashboard EXE not found:", dashboard_exe)
+
+        else:
+
+            subprocess.Popen(
+                [sys.executable, DASHBOARD_FILE],
+                cwd=BASE_DIR
+            )
+
+            print("Dashboard opened.")
 
     except Exception as error:
 
@@ -197,13 +225,7 @@ def exit_application(icon, item):
     print("Exiting Smart Charge Guardian...")
 
     stop_event.set()
-
     icon.stop()
-
-
-# ==========================================
-# MAIN APPLICATION
-# ==========================================
 
 
 # ==========================================
@@ -242,12 +264,15 @@ if __name__ == "__main__":
     print("Use the tray menu to exit or press Ctrl+C.")
 
     try:
+
         tray_icon.run()
 
     except KeyboardInterrupt:
+
         print("\nCtrl+C detected. Stopping application...")
 
     finally:
+
         stop_event.set()
         tray_icon.stop()
 

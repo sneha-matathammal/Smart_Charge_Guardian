@@ -1,166 +1,225 @@
-\# Smart Charge Guardian 🔋
+# Smart Charge Guardian 🔋
 
+**A Python-Based Laptop Battery Monitoring and Charging Alert Application**
 
+Smart Charge Guardian is a Windows desktop application developed using Python to help users maintain healthier laptop charging habits. It continuously monitors battery percentage and charging status, provides customizable charging threshold alerts, records battery activity, and displays battery statistics through an interactive dashboard.
 
-A Python-based laptop battery monitoring application designed to help users maintain healthier charging habits through real-time battery monitoring, alerts, and charging activity tracking.
+The application runs in the background through the Windows system tray and can launch automatically when the user signs in to Windows.
 
+---
 
+## ✨ Features
 
-\## Features
+- **Real-Time Battery Monitoring:** Tracks battery percentage and charger connection status.
+- **Custom Charging Threshold:** Allows users to configure a preferred charging alert threshold between 50% and 100%.
+- **Desktop Notifications:** Displays Windows notifications when the configured charging threshold is reached.
+- **Custom Sound Alerts:** Plays a custom alert sound when the charging threshold is reached while connected to power.
+- **Battery Activity Logging:** Stores battery percentage, date, time, and charging status in a CSV file.
+- **Interactive Dashboard:** Displays live battery information and application status.
+- **Battery Analytics:** Visualizes historical battery activity using graphs.
+- **Settings Management:** Saves the configured charging threshold for future sessions.
+- **Background Monitoring:** Continues monitoring through the Windows system tray, even after closing the dashboard.
+- **Automatic Startup:** Launches the background monitor automatically when the user signs in to Windows.
+- **Persistent Data Storage:** Stores application settings and battery history in the Windows AppData directory.
 
+---
 
+## 🖥️ Application Screenshots
 
-\- \*\*Real-Time Battery Monitoring:\*\* Tracks battery percentage and charging status.
+### 1. Dashboard
 
-\- \*\*Custom Charging Threshold:\*\* Allows users to configure a preferred charging alert threshold.
+![Dashboard](screenshots/dashboard.png)
 
-\- \*\*Sound Alerts:\*\* Plays a custom sound when the configured threshold is reached while charging.
+### 2. Battery Analytics
 
-\- \*\*Desktop Notifications:\*\* Sends notifications to inform users when the charging threshold is reached.
+![Analytics](screenshots/analytics.png)
 
-\- \*\*Battery Activity Logging:\*\* Records battery percentage and charging status in a CSV file.
+### 3. Settings
 
-\- \*\*Interactive Dashboard:\*\* Displays battery information and charging history.
+![Settings](screenshots/settings.png)
 
-\- \*\*Background Monitoring:\*\* Runs in the Windows system tray.
+---
 
-\- \*\*Automatic Startup:\*\* Launches automatically when the user signs in to Windows.
+## 🛠️ Technologies Used
 
+| Technology | Purpose |
+|---|---|
+| Python | Core application development |
+| CustomTkinter | Modern desktop user interface |
+| Psutil | Battery monitoring |
+| Matplotlib | Battery analytics and visualization |
+| Winotify | Windows desktop notifications |
+| Pystray | System tray integration |
+| Pillow | System tray icon creation |
+| CSV | Battery activity logging |
+| JSON | Application settings storage |
+| Threading | Background battery monitoring |
+| PyInstaller | Packaging Python scripts into Windows executables |
+| Windows Task Scheduler | Automatic application startup |
 
+---
 
-\## Technologies Used
+## ⚙️ Project Workflow
 
+1. The application retrieves real-time battery information using Psutil.
+2. It monitors battery percentage and charger connection status.
+3. Battery activity is periodically recorded in a CSV file.
+4. The application compares the current battery percentage with the saved charging threshold.
+5. When the threshold is reached while the charger is connected, a Windows notification and custom sound alert are triggered.
+6. The background monitoring process continues running independently through the system tray.
+7. Users can open the dashboard to view battery information, analytics, and settings.
 
+---
 
-\- Python
-
-\- CustomTkinter
-
-\- Psutil
-
-\- Matplotlib
-
-\- Winotify
-
-\- Pystray
-
-\- Pillow
-
-\- CSV
-
-\- Windows Task Scheduler
-
-
-
-\## Project Workflow
-
-
-
-1\. The application monitors the laptop battery percentage and charging status.
-
-2\. Battery activity is recorded in a CSV file.
-
-3\. The application checks whether the configured charging threshold has been reached.
-
-4\. When the threshold is reached while connected to power, it sends a desktop notification and plays an alert sound.
-
-5\. Background monitoring continues through the system tray.
-
-
-
-\## Project Structure
-
-
+## 📁 Project Structure
 
 ```text
-
-Smart\_Charge\_Guardian/
-
+Smart_Charge_Guardian/
 │
-
 ├── dashboard.py
-
-├── background\_monitor.py
-
-├── battery\_monitor.py
-
-├── battery\_logger.py
-
+├── background_monitor.py
+├── battery_monitor.py
+├── battery_logger.py
 ├── config.py
-
-├── charging\_history.csv
-
+│
 ├── alert.wav
-
-├── start\_monitor.bat
-
-├── start\_monitor.vbs
-
+│
+├── start_monitor.bat
+├── start_monitor.vbs
+│
+├── screenshots/
+│   ├── dashboard.png
+│   ├── analytics.png
+│   └── settings.png
+│
+├── requirements.txt
+├── .gitignore
 └── README.md
-
 ```
 
+**Note:** Application settings and battery history are stored separately in:
 
+```text
+%LOCALAPPDATA%\SmartChargeGuardian\
+│
+├── settings.json
+└── charging_history.csv
+```
 
-\## Installation and Execution
+This keeps application data persistent and separate from the application installation folder.
 
+---
 
+## 🚀 Installation and Execution
 
-1\. Clone or download this repository.
+### Prerequisites
 
-2\. Create and activate a Python virtual environment.
+- Windows 10 or Windows 11
+- Python 3.10 or a compatible version
+- Git
 
-3\. Install the required dependencies.
-
-4\. Run the dashboard:
-
-
+### 1. Clone the Repository
 
 ```bash
+git clone https://github.com/sneha-matathammal/Smart_Charge_Guardian.git
+```
 
+### 2. Navigate to the Project Folder
+
+```bash
+cd Smart_Charge_Guardian
+```
+
+### 3. Create a Virtual Environment
+
+```bash
+python -m venv venv
+```
+
+### 4. Activate the Virtual Environment
+
+```bash
+venv\Scripts\activate
+```
+
+### 5. Install Dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 6. Run the Dashboard
+
+```bash
 python dashboard.py
-
 ```
 
+### 7. Run Background Monitoring
 
-
-5\. Run background monitoring:
-
-
+Open another terminal and execute:
 
 ```bash
-
-python background\_monitor.py
-
+python background_monitor.py
 ```
 
+The background monitor runs independently and provides system tray controls to open the dashboard or exit the application.
 
+---
 
-\## Important Note
+## 🪟 Windows Application (EXE)
 
+Smart Charge Guardian can also run as a packaged Windows desktop application using PyInstaller.
 
+The project contains two separate executables:
 
-Smart Charge Guardian is a software-based monitoring and alert application. It does not physically disconnect the charger or automatically stop electrical charging.
+| Executable | Purpose |
+|---|---|
+| SmartChargeGuardian.exe | Opens the desktop dashboard |
+| SmartChargeGuardianMonitor.exe | Runs background battery monitoring |
 
+The packaged application supports:
 
+- Background monitoring without an open dashboard.
+- Windows system tray integration.
+- Desktop notifications and custom sound alerts.
+- Persistent settings and battery history.
+- Automatic startup after Windows sign-in.
 
-\## Future Improvements
+The packaged executables are generated using PyInstaller.
 
+---
 
+## ⚠️ Important Note
 
-\- Advanced battery health analytics.
+Smart Charge Guardian is a software-based laptop battery monitoring and alert application.
 
-\- Charging pattern visualization.
+It monitors charging activity and notifies users when their configured threshold is reached. It does **not** physically disconnect the charger or automatically stop electrical charging.
 
-\- Battery usage reports.
+Users must manually disconnect the charger after receiving the alert.
 
-\- More configurable notification settings.
+---
 
+## 🔮 Future Improvements
 
+- Advanced battery health analytics.
+- Charging pattern analysis and reports.
+- Battery usage statistics.
+- Enhanced notification customization.
+- Additional historical battery insights.
+- Improved cross-platform compatibility.
 
-\## Author
+---
 
+## 👩‍💻 Author
 
+**Sneha M.**
 
-Developed as a Python desktop application to encourage better laptop charging habits.
+B.Tech – Artificial Intelligence
 
+Developed as a Python desktop application to encourage better laptop charging habits through real-time monitoring, customizable alerts, and battery activity analytics.
+
+**GitHub:** [sneha-matathammal](https://github.com/sneha-matathammal)
+
+---
+
+⭐ If you find this project interesting, consider giving the repository a star!

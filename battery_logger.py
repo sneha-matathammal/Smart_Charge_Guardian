@@ -1,19 +1,17 @@
-
 import csv
 import os
 from datetime import datetime
+from config import HISTORY_FILE
 
-LOG_FILE = "charging_history.csv"
 
 def log_battery_data(percentage, charging):
+    os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
 
-    file_exists = os.path.isfile(LOG_FILE)
+    file_exists = os.path.isfile(HISTORY_FILE)
 
-    with open(LOG_FILE, "a", newline="") as file:
-
+    with open(HISTORY_FILE, "a", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
 
-        # Add headings when the file is first created
         if not file_exists:
             writer.writerow([
                 "Date",
@@ -23,7 +21,6 @@ def log_battery_data(percentage, charging):
             ])
 
         now = datetime.now()
-
         status = "Charging" if charging else "Disconnected"
 
         writer.writerow([

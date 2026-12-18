@@ -25,3 +25,14 @@ desktop.ini
 *.log
 startup_log.txt
 charging_history.csv
+
+# Application settings
+settings.json
+
+# PyInstaller build files
+build/
+dist/
+*.spec
+
+# Local backup
+dashboard_backup.py

@@ -1,22 +1,23 @@
+
+import os
 import csv
-from tkinter import ttk
+from datetime import datetime
+
+import customtkinter as ctk
+import psutil
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-import customtkinter as ctk
-import psutil
-import winsound
-import time
-import os
 
-from winotify import Notification, audio
-from battery_logger import log_battery_data
-from config import CHARGE_LIMIT, CHECK_INTERVAL
+from config import get_charge_limit, save_charge_limit
 
 
 # ==========================================
-# APPLICATION CONFIGURATION
+# CONFIGURATION
 # ==========================================
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+from config import HISTORY_FILE
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("green")
@@ -29,10 +30,12 @@ ACCENT = "#20C997"
 TEXT = "#F1F5F9"
 MUTED = "#8FA3B5"
 RED = "#F87171"
+YELLOW = "#FBBF24"
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ALERT_SOUND = os.path.join(BASE_DIR, "alert.wav")
 
+# ==========================================
+# MAIN APPLICATION
+# ==========================================
 
 class SmartChargeGuardian(ctk.CTk):
 
@@ -40,36 +43,47 @@ class SmartChargeGuardian(ctk.CTk):
         super().__init__()
 
         self.title("Smart Charge Guardian")
-        self.geometry("1100x720")
-        self.minsize(950, 650)
+        self.geometry("1180x760")
+        self.minsize(1000, 680)
         self.configure(fg_color=BG)
 
-        # Monitoring variables
-        self.monitoring = False
-        self.threshold = CHARGE_LIMIT
+        self.threshold = get_charge_limit()
+        self.current_page = "Overview"
+        self.dashboard_running = True
+
         self.after_id = None
+        self.clock_id = None
 
-        # Alert management
-        self.alert_triggered = False
-
-        # CSV logging management
-        self.last_log_time = 0
-
-        self.create_layout()
-        self.update_battery()
-
-        self.protocol("WM_DELETE_WINDOW", self.close_application)
-
-    # ==========================================
-    # MAIN LAYOUT
-    # ==========================================
-
-    def create_layout(self):
+        # Page-specific widget references
+        self.battery_value = None
+        self.battery_progress = None
+        self.battery_status = None
+        self.charging_value = None
+        self.threshold_value = None
+        self.power_value = None
+        self.monitor_value = None
+        self.refresh_status = None
+        self.threshold_display = None
+        self.threshold_slider = None
+        self.settings_message = None
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        # Sidebar
+        self.create_sidebar()
+        self.create_main_area()
+
+        self.show_page("Overview")
+        self.update_battery()
+
+        self.protocol("WM_DELETE_WINDOW", self.close_application)
+
+    # ======================================
+    # SIDEBAR
+    # ======================================
+
+    def create_sidebar(self):
+
         self.sidebar = ctk.CTkFrame(
             self,
             width=225,
@@ -77,17 +91,78 @@ class SmartChargeGuardian(ctk.CTk):
             fg_color=SIDEBAR
         )
 
-        self.sidebar.grid(
-            row=0,
-            column=0,
-            sticky="nsew"
-        )
-
+        self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
 
-        self.create_sidebar()
+        ctk.CTkLabel(
+            self.sidebar,
+            text="⚡  SCG",
+            font=("Segoe UI", 28, "bold"),
+            text_color=ACCENT
+        ).pack(pady=(35, 5))
 
-        # Main dashboard
+        ctk.CTkLabel(
+            self.sidebar,
+            text="SMART CHARGE GUARDIAN",
+            font=("Segoe UI", 9, "bold"),
+            text_color=MUTED
+        ).pack(pady=(0, 35))
+
+        self.nav_buttons = {}
+
+        for page in ["Overview", "Analytics", "Settings"]:
+
+            button = ctk.CTkButton(
+                self.sidebar,
+                text=f"   {page}",
+                height=46,
+                corner_radius=10,
+                anchor="w",
+                font=("Segoe UI", 14),
+                fg_color="transparent",
+                hover_color=CARD_LIGHT,
+                text_color=TEXT,
+                command=lambda p=page: self.show_page(p)
+            )
+
+            button.pack(fill="x", padx=18, pady=6)
+            self.nav_buttons[page] = button
+
+        ctk.CTkFrame(
+            self.sidebar,
+            height=2,
+            fg_color=CARD_LIGHT
+        ).pack(fill="x", padx=20, pady=30)
+
+        ctk.CTkLabel(
+            self.sidebar,
+            text="MONITORING SERVICE",
+            font=("Segoe UI", 10, "bold"),
+            text_color=MUTED
+        ).pack(anchor="w", padx=22)
+
+        ctk.CTkLabel(
+            self.sidebar,
+            text="● Background monitor\n   Runs independently",
+            font=("Segoe UI", 12),
+            text_color=ACCENT,
+            justify="left"
+        ).pack(anchor="w", padx=22, pady=12)
+
+        ctk.CTkLabel(
+            self.sidebar,
+            text="Smart Charge Guardian\nVersion 2.0",
+            font=("Segoe UI", 11),
+            text_color=MUTED,
+            justify="left"
+        ).pack(side="bottom", anchor="w", padx=22, pady=25)
+
+    # ======================================
+    # MAIN AREA
+    # ======================================
+
+    def create_main_area(self):
+
         self.main = ctk.CTkFrame(
             self,
             fg_color=BG,
@@ -102,1036 +177,786 @@ class SmartChargeGuardian(ctk.CTk):
             pady=25
         )
 
-        self.main.grid_columnconfigure(
-            (0, 1),
-            weight=1
-        )
+        self.main.grid_columnconfigure(0, weight=1)
+        self.main.grid_rowconfigure(1, weight=1)
 
-        self.create_header()
-        self.create_battery_card()
-        self.create_info_cards()
-        self.create_controls()
-        self.create_footer()
-
-    # ==========================================
-    # SIDEBAR
-    # ==========================================
-
-    def create_sidebar(self):
-
-        ctk.CTkLabel(
-            self.sidebar,
-            text="⚡ SCG",
-            font=("Arial", 27, "bold"),
-            text_color=ACCENT
-        ).pack(pady=(35, 5))
-
-        ctk.CTkLabel(
-            self.sidebar,
-            text="SMART CHARGE GUARDIAN",
-            font=("Arial", 10, "bold"),
-            text_color=MUTED
-        ).pack(pady=(0, 45))
-
-        ctk.CTkLabel(
-            self.sidebar,
-            text="WORKSPACE",
-            font=("Arial", 11, "bold"),
-            text_color=MUTED
-        ).pack(anchor="w", padx=22, pady=10)
-
-        self.nav_label("▣   Dashboard", active=True)
-        self.nav_label("◷   Battery Monitor")
-        self.history_button = ctk.CTkButton(
-            self.sidebar,
-            text="▤   Charging History",
-            height=42,
-            anchor="w",
-            font=("Arial", 13, "bold"),
-            text_color=MUTED,
-            fg_color=SIDEBAR,
-            hover_color=CARD_LIGHT,
-            corner_radius=8,
-            command=self.open_history
-        )
-
-        self.history_button.pack(
-            fill="x",
-            padx=14,
-            pady=4
-        )
-        self.nav_label("⚙   Settings")
-
-        # Sidebar system status
-        self.sidebar_bottom = ctk.CTkFrame(
-            self.sidebar,
-            fg_color=CARD,
-            corner_radius=12
-        )
-
-        self.sidebar_bottom.pack(
-            side="bottom",
-            fill="x",
-            padx=15,
-            pady=20
-        )
-
-        ctk.CTkLabel(
-            self.sidebar_bottom,
-            text="SYSTEM STATUS",
-            font=("Arial", 10, "bold"),
-            text_color=MUTED
-        ).pack(
-            anchor="w",
-            padx=12,
-            pady=(12, 5)
-        )
-
-        self.sidebar_status = ctk.CTkLabel(
-            self.sidebar_bottom,
-            text="● Standby",
-            font=("Arial", 13, "bold"),
-            text_color=MUTED
-        )
-
-        self.sidebar_status.pack(
-            anchor="w",
-            padx=12,
-            pady=(0, 12)
-        )
-
-    def nav_label(self, text, active=False):
-
-        color = CARD_LIGHT if active else SIDEBAR
-
-        label = ctk.CTkLabel(
-            self.sidebar,
-            text=text,
-            height=42,
-            anchor="w",
-            font=("Arial", 13, "bold"),
-            text_color=ACCENT if active else MUTED,
-            fg_color=color,
-            corner_radius=8
-        )
-
-        label.pack(
-            fill="x",
-            padx=14,
-            pady=4
-        )
-
-    # ==========================================
-    # HEADER
-    # ==========================================
-
-    def create_header(self):
-
-        header = ctk.CTkFrame(
+        self.header = ctk.CTkFrame(
             self.main,
             fg_color="transparent"
         )
 
-        header.grid(
+        self.header.grid(
             row=0,
             column=0,
-            columnspan=2,
             sticky="ew",
-            pady=(0, 25)
+            pady=(0, 20)
         )
 
-        header.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(
-            header,
-            text="Battery Dashboard",
-            font=("Arial", 28, "bold"),
+        self.page_title = ctk.CTkLabel(
+            self.header,
+            text="Overview",
+            font=("Segoe UI", 27, "bold"),
             text_color=TEXT
-        ).grid(
-            row=0,
-            column=0,
-            sticky="w"
         )
 
-        ctk.CTkLabel(
-            header,
-            text="Monitor and manage your laptop battery",
-            font=("Arial", 13),
-            text_color=MUTED
-        ).grid(
-            row=1,
-            column=0,
-            sticky="w",
-            pady=5
-        )
+        self.page_title.pack(side="left")
 
-        self.header_status = ctk.CTkLabel(
-            header,
-            text="● NOT MONITORING",
-            font=("Arial", 11, "bold"),
-            text_color=MUTED,
-            fg_color=CARD,
-            corner_radius=15
-        )
-
-        self.header_status.grid(
-            row=0,
-            column=1,
-            rowspan=2,
-            padx=5,
-            ipadx=12,
-            ipady=9
-        )
-
-    # ==========================================
-    # BATTERY OVERVIEW
-    # ==========================================
-
-    def create_battery_card(self):
-
-        self.battery_card = ctk.CTkFrame(
-            self.main,
-            fg_color=CARD,
-            corner_radius=18,
-            height=230
-        )
-
-        self.battery_card.grid(
-            row=1,
-            column=0,
-            columnspan=2,
-            sticky="ew",
-            pady=5
-        )
-
-        self.battery_card.grid_propagate(False)
-
-        ctk.CTkLabel(
-            self.battery_card,
-            text="CURRENT BATTERY LEVEL",
-            font=("Arial", 12, "bold"),
-            text_color=MUTED
-        ).pack(pady=(22, 5))
-
-        self.percentage_label = ctk.CTkLabel(
-            self.battery_card,
-            text="--%",
-            font=("Arial", 54, "bold"),
-            text_color=ACCENT
-        )
-
-        self.percentage_label.pack(pady=2)
-
-        self.progress = ctk.CTkProgressBar(
-            self.battery_card,
-            width=450,
-            height=12,
-            corner_radius=10,
-            progress_color=ACCENT,
-            fg_color=CARD_LIGHT
-        )
-
-        self.progress.pack(pady=12)
-        self.progress.set(0)
-
-        self.battery_status = ctk.CTkLabel(
-            self.battery_card,
-            text="Waiting for battery information...",
-            font=("Arial", 13),
+        self.clock_label = ctk.CTkLabel(
+            self.header,
+            text="",
+            font=("Segoe UI", 12),
             text_color=MUTED
         )
 
-        self.battery_status.pack(pady=5)
+        self.clock_label.pack(side="right")
 
-    # ==========================================
-    # INFORMATION CARDS
-    # ==========================================
-
-    def create_info_cards(self):
-
-        self.info_frame = ctk.CTkFrame(
+        self.content = ctk.CTkFrame(
             self.main,
             fg_color="transparent"
         )
 
-        self.info_frame.grid(
-            row=2,
+        self.content.grid(
+            row=1,
             column=0,
-            columnspan=2,
-            sticky="ew",
-            pady=20
+            sticky="nsew"
         )
 
-        self.info_frame.grid_columnconfigure(
-            (0, 1),
-            weight=1
-        )
+        self.content.grid_columnconfigure(0, weight=1)
+        self.content.grid_rowconfigure(0, weight=1)
 
-        self.create_info_card(
-            self.info_frame,
-            "CHARGING STATUS",
-            "Checking...",
-            0, 0
-        )
+        self.update_clock()
 
-        self.create_info_card(
-            self.info_frame,
-            "CHARGING LIMIT",
-            f"{self.threshold}%",
-            0, 1
-        )
+    # ======================================
+    # CLEAR OLD PAGE REFERENCES
+    # ======================================
 
-        self.create_info_card(
-            self.info_frame,
-            "MONITORING INTERVAL",
-            f"{CHECK_INTERVAL} seconds",
-            1, 0
-        )
+    def clear_page_references(self):
 
-        self.create_info_card(
-            self.info_frame,
-            "POWER SOURCE",
-            "Checking...",
-            1, 1
-        )
+        self.battery_value = None
+        self.battery_progress = None
+        self.battery_status = None
+        self.charging_value = None
+        self.threshold_value = None
+        self.power_value = None
+        self.monitor_value = None
+        self.refresh_status = None
+        self.threshold_display = None
+        self.threshold_slider = None
+        self.settings_message = None
 
-    def create_info_card(
-        self, parent, title, value, row, column
-    ):
+    # ======================================
+    # NAVIGATION
+    # ======================================
+
+    def show_page(self, page):
+
+        self.current_page = page
+
+        self.clear_page_references()
+
+        self.page_title.configure(text=page)
+
+        for name, button in self.nav_buttons.items():
+
+            if name == page:
+                button.configure(
+                    fg_color=ACCENT,
+                    text_color="#071B17"
+                )
+            else:
+                button.configure(
+                    fg_color="transparent",
+                    text_color=TEXT
+                )
+
+        for widget in self.content.winfo_children():
+            widget.destroy()
+
+        if page == "Overview":
+            self.create_overview()
+
+        elif page == "Analytics":
+            self.create_analytics()
+
+        elif page == "Settings":
+            self.create_settings()
+
+    # ======================================
+    # REUSABLE CARD
+    # ======================================
+
+    def create_card(self, parent, title, value, subtitle=""):
 
         card = ctk.CTkFrame(
             parent,
             fg_color=CARD,
-            corner_radius=14,
-            height=105
+            corner_radius=16
         )
-
-        card.grid(
-            row=row,
-            column=column,
-            sticky="ew",
-            padx=7,
-            pady=7
-        )
-
-        card.grid_propagate(False)
 
         ctk.CTkLabel(
             card,
             text=title,
-            font=("Arial", 10, "bold"),
+            font=("Segoe UI", 12),
             text_color=MUTED
-        ).pack(
-            anchor="w",
-            padx=15,
-            pady=(16, 5)
-        )
+        ).pack(anchor="w", padx=20, pady=(18, 8))
 
         value_label = ctk.CTkLabel(
             card,
             text=value,
-            font=("Arial", 19, "bold"),
+            font=("Segoe UI", 25, "bold"),
             text_color=TEXT
         )
 
-        value_label.pack(
-            anchor="w",
-            padx=15
-        )
-
-        if title == "CHARGING STATUS":
-            self.charging_card_value = value_label
-
-        elif title == "CHARGING LIMIT":
-            self.limit_card_value = value_label
-
-        elif title == "POWER SOURCE":
-            self.power_card_value = value_label
-
-    # ==========================================
-    # THRESHOLD AND CONTROL PANEL
-    # ==========================================
-
-    def create_controls(self):
-
-        self.controls = ctk.CTkFrame(
-            self.main,
-            fg_color=CARD,
-            corner_radius=15
-        )
-
-        self.controls.grid(
-            row=3,
-            column=0,
-            columnspan=2,
-            sticky="ew",
-            pady=5
-        )
-
-        self.controls.grid_columnconfigure(
-            0,
-            weight=1
-        )
+        value_label.pack(anchor="w", padx=20)
 
         ctk.CTkLabel(
-            self.controls,
-            text="CHARGING THRESHOLD",
-            font=("Arial", 12, "bold"),
+            card,
+            text=subtitle,
+            font=("Segoe UI", 11),
+            text_color=MUTED
+        ).pack(anchor="w", padx=20, pady=(5, 18))
+
+        return card, value_label
+
+    # ======================================
+    # OVERVIEW
+    # ======================================
+
+    def create_overview(self):
+
+        page = ctk.CTkFrame(
+            self.content,
+            fg_color="transparent"
+        )
+
+        page.grid(row=0, column=0, sticky="nsew")
+        page.grid_columnconfigure((0, 1), weight=1)
+
+        ctk.CTkLabel(
+            page,
+            text="Your battery at a glance",
+            font=("Segoe UI", 15),
             text_color=MUTED
         ).grid(
             row=0,
             column=0,
+            columnspan=2,
             sticky="w",
-            padx=18,
-            pady=(15, 5)
+            pady=(0, 15)
         )
 
-        self.threshold_value = ctk.CTkLabel(
-            self.controls,
-            text=f"{self.threshold}%",
-            font=("Arial", 17, "bold"),
-            text_color=ACCENT
+        battery_card = ctk.CTkFrame(
+            page,
+            fg_color=CARD,
+            corner_radius=18
         )
 
-        self.threshold_value.grid(
-            row=0,
-            column=1,
-            padx=20,
-            pady=(15, 5)
-        )
-
-        self.threshold_slider = ctk.CTkSlider(
-            self.controls,
-            from_=50,
-            to=100,
-            number_of_steps=10,
-            command=self.change_threshold,
-            progress_color=ACCENT,
-            button_color=ACCENT,
-            button_hover_color="#16A77D"
-        )
-
-        self.threshold_slider.set(self.threshold)
-
-        self.threshold_slider.grid(
+        battery_card.grid(
             row=1,
             column=0,
             columnspan=2,
             sticky="ew",
-            padx=18,
-            pady=(5, 15)
-        )
-
-        self.button_frame = ctk.CTkFrame(
-            self.controls,
-            fg_color="transparent"
-        )
-
-        self.button_frame.grid(
-            row=2,
-            column=0,
-            columnspan=2,
             pady=(0, 18)
         )
 
-        self.start_button = ctk.CTkButton(
-            self.button_frame,
-            text="▶  Start Monitoring",
-            width=190,
-            height=42,
-            corner_radius=9,
-            fg_color=ACCENT,
-            hover_color="#16A77D",
-            text_color="#0B1720",
-            font=("Arial", 13, "bold"),
-            command=self.start_monitoring
+        ctk.CTkLabel(
+            battery_card,
+            text="CURRENT BATTERY LEVEL",
+            font=("Segoe UI", 12, "bold"),
+            text_color=MUTED
+        ).pack(pady=(25, 5))
+
+        self.battery_value = ctk.CTkLabel(
+            battery_card,
+            text="--%",
+            font=("Segoe UI", 64, "bold"),
+            text_color=ACCENT
         )
 
-        self.start_button.grid(
-            row=0,
-            column=0,
-            padx=8
+        self.battery_value.pack(pady=5)
+
+        self.battery_progress = ctk.CTkProgressBar(
+            battery_card,
+            width=420,
+            height=15,
+            progress_color=ACCENT,
+            fg_color=CARD_LIGHT
         )
 
-        self.stop_button = ctk.CTkButton(
-            self.button_frame,
-            text="■  Stop Monitoring",
-            width=190,
-            height=42,
-            corner_radius=9,
-            fg_color="#A83D4A",
-            hover_color="#862D39",
-            font=("Arial", 13, "bold"),
-            command=self.stop_monitoring,
-            state="disabled"
-        )
+        self.battery_progress.pack(pady=12)
+        self.battery_progress.set(0)
 
-        self.stop_button.grid(
-            row=0,
-            column=1,
-            padx=8
-        )
-
-    def change_threshold(self, value):
-
-        self.threshold = int(round(value / 5) * 5)
-
-        self.threshold_value.configure(
-            text=f"{self.threshold}%"
-        )
-
-        self.limit_card_value.configure(
-            text=f"{self.threshold}%"
-        )
-
-        # Allow a fresh alert if the threshold is
-        # moved above the current battery level.
-        battery = psutil.sensors_battery()
-
-        if battery is not None:
-            if battery.percent < self.threshold:
-                self.alert_triggered = False
-
-    # ==========================================
-    # FOOTER
-    # ==========================================
-
-    def create_footer(self):
-
-        self.footer = ctk.CTkLabel(
-            self.main,
-            text="SMART CHARGE GUARDIAN  |  POWER MANAGEMENT",
-            font=("Arial", 10),
+        self.battery_status = ctk.CTkLabel(
+            battery_card,
+            text="Checking battery...",
+            font=("Segoe UI", 14),
             text_color=MUTED
         )
 
-        self.footer.grid(
+        self.battery_status.pack(pady=(5, 25))
+
+        self.charging_card, self.charging_value = self.create_card(
+            page,
+            "CHARGING STATUS",
+            "Checking...",
+            "Live charger connection"
+        )
+
+        self.charging_card.grid(
+            row=2,
+            column=0,
+            sticky="ew",
+            padx=(0, 9),
+            pady=9
+        )
+
+        self.threshold_card, self.threshold_value = self.create_card(
+            page,
+            "CHARGING ALERT LIMIT",
+            f"{self.threshold}%",
+            "Saved threshold"
+        )
+
+        self.threshold_card.grid(
+            row=2,
+            column=1,
+            sticky="ew",
+            padx=(9, 0),
+            pady=9
+        )
+
+        self.power_card, self.power_value = self.create_card(
+            page,
+            "POWER SOURCE",
+            "Checking...",
+            "Current power connection"
+        )
+
+        self.power_card.grid(
+            row=3,
+            column=0,
+            sticky="ew",
+            padx=(0, 9),
+            pady=9
+        )
+
+        self.monitor_card, self.monitor_value = self.create_card(
+            page,
+            "DASHBOARD STATUS",
+            "Active",
+            "Live display refresh"
+        )
+
+        self.monitor_card.grid(
+            row=3,
+            column=1,
+            sticky="ew",
+            padx=(9, 0),
+            pady=9
+        )
+
+        controls = ctk.CTkFrame(
+            page,
+            fg_color="transparent"
+        )
+
+        controls.grid(
             row=4,
             column=0,
             columnspan=2,
-            pady=(15, 0)
+            sticky="ew",
+            pady=15
         )
 
-    # ==========================================
-    # SOUND AND DESKTOP NOTIFICATION
-    # ==========================================
+        ctk.CTkButton(
+            controls,
+            text="Refresh Now",
+            width=145,
+            height=40,
+            fg_color=ACCENT,
+            text_color="#071B17",
+            command=self.update_battery
+        ).pack(side="left", padx=(0, 10))
 
+        ctk.CTkButton(
+            controls,
+            text="View Analytics",
+            width=145,
+            height=40,
+            fg_color=CARD_LIGHT,
+            command=lambda: self.show_page("Analytics")
+        ).pack(side="left")
 
-    def send_charging_alert(self, percentage):
+        self.refresh_status = ctk.CTkLabel(
+            controls,
+            text="",
+            font=("Segoe UI", 11),
+            text_color=MUTED
+        )
 
-        # Play custom charging alert
-        if os.path.exists(ALERT_SOUND):
-            winsound.PlaySound(
-                ALERT_SOUND,
-                winsound.SND_FILENAME | winsound.SND_ASYNC
-            )
+        self.refresh_status.pack(side="right")
 
-        # Display Windows desktop notification
-        try:
-            toast = Notification(
-                app_id="Smart Charge Guardian",
-                title="Charging Limit Reached!",
-                msg=f"Your laptop battery has reached {percentage}%.",
-                duration="long"
-            )
-
-            # Use default notification audio for this test
-            toast.show()
-
-            print("Desktop notification requested successfully!")
-
-        except Exception as error:
-            print("Notification error:", error)
-
-        print("Charging threshold alert triggered!")
-
-    # ==========================================
-    # LIVE BATTERY MONITORING
-    # ==========================================
+    # ======================================
+    # BATTERY UPDATE
+    # ======================================
 
     def update_battery(self):
 
-        battery = psutil.sensors_battery()
-
-        if battery is None:
-
-            self.percentage_label.configure(
-                text="N/A"
-            )
-
-            self.battery_status.configure(
-                text="Battery information unavailable"
-            )
-
-            if self.monitoring:
-                self.after_id = self.after(
-                    2000,
-                    self.update_battery
-                )
-
+        if not self.dashboard_running:
             return
 
-        percentage = battery.percent
-        charging = battery.power_plugged
+        try:
 
-        # Update battery percentage
-        self.percentage_label.configure(
-            text=f"{percentage:.0f}%"
-        )
+            battery = psutil.sensors_battery()
+            self.threshold = get_charge_limit()
 
-        self.progress.set(percentage / 100)
+            if battery is None:
 
-        # Update charging status
-        if charging:
+                if self.current_page == "Overview":
+                    self.battery_value.configure(text="N/A")
+                    self.battery_status.configure(
+                        text="Battery information unavailable"
+                    )
+                    self.charging_value.configure(text="Unavailable")
+                    self.power_value.configure(text="Unknown")
 
-            self.battery_status.configure(
-                text="● Charger Connected",
-                text_color=ACCENT
-            )
+            elif self.current_page == "Overview":
 
-            self.charging_card_value.configure(
-                text="Connected",
-                text_color=ACCENT
-            )
+                percentage = int(battery.percent)
+                charging = battery.power_plugged
 
-            self.power_card_value.configure(
-                text="AC Power"
-            )
-
-        else:
-
-            self.battery_status.configure(
-                text="● Charger Disconnected",
-                text_color=RED
-            )
-
-            self.charging_card_value.configure(
-                text="Disconnected",
-                text_color=RED
-            )
-
-            self.power_card_value.configure(
-                text="Battery"
-            )
-
-        # Perform additional operations only
-        # when monitoring has been started.
-        if self.monitoring:
-
-            current_time = time.monotonic()
-
-            # Save battery history at the configured interval
-            if current_time - self.last_log_time >= CHECK_INTERVAL:
-
-                log_battery_data(
-                    percentage,
-                    charging
+                self.battery_value.configure(
+                    text=f"{percentage}%"
                 )
 
-                self.last_log_time = current_time
-
-            # Check charging threshold
-            if charging and percentage >= self.threshold:
-
-                if not self.alert_triggered:
-
-                    self.send_charging_alert(
-                        percentage
-                    )
-
-                    self.alert_triggered = True
-
-                    self.header_status.configure(
-                        text="● CHARGING LIMIT REACHED",
-                        text_color=ACCENT
-                    )
-
-            else:
-
-                # Reset when unplugged or below threshold
-                self.alert_triggered = False
-
-                self.header_status.configure(
-                    text="● MONITORING ACTIVE",
-                    text_color=ACCENT
+                self.battery_progress.set(
+                    percentage / 100
                 )
 
-            # Schedule next update
+                self.charging_value.configure(
+                    text="Charging" if charging else "Not charging",
+                    text_color=ACCENT if charging else YELLOW
+                )
+
+                self.power_value.configure(
+                    text="AC Power" if charging else "Battery"
+                )
+
+                self.battery_status.configure(
+                    text=(
+                        "Connected to charger"
+                        if charging
+                        else "Running on battery power"
+                    )
+                )
+
+                self.battery_value.configure(
+                    text_color=(
+                        ACCENT if percentage >= self.threshold else TEXT
+                    )
+                )
+
+                self.threshold_value.configure(
+                    text=f"{self.threshold}%"
+                )
+
+                self.monitor_value.configure(text="Active")
+
+                self.refresh_status.configure(
+                    text="Last updated: " +
+                    datetime.now().strftime("%H:%M:%S")
+                )
+
+        except Exception as error:
+
+            if self.current_page == "Overview":
+                self.battery_status.configure(
+                    text=f"Battery update error: {error}"
+                )
+
+        if self.dashboard_running:
             self.after_id = self.after(
                 2000,
                 self.update_battery
             )
 
-    # ==========================================
-    # START MONITORING
-    # ==========================================
+    # ======================================
+    # ANALYTICS
+    # ======================================
 
-    def start_monitoring(self):
+    def create_analytics(self):
 
-        if self.monitoring:
-            return
-
-        self.monitoring = True
-        self.alert_triggered = False
-        self.last_log_time = 0
-
-        self.start_button.configure(
-            state="disabled"
+        page = ctk.CTkFrame(
+            self.content,
+            fg_color="transparent"
         )
 
-        self.stop_button.configure(
-            state="normal"
-        )
-
-        self.header_status.configure(
-            text="● MONITORING ACTIVE",
-            text_color=ACCENT
-        )
-
-        self.sidebar_status.configure(
-            text="● Monitoring Active",
-            text_color=ACCENT
-        )
-
-        print("Smart Charge Guardian monitoring started.")
-
-        self.update_battery()
-
-    # ==========================================
-    # STOP MONITORING
-    # ==========================================
-
-    def stop_monitoring(self):
-
-        self.monitoring = False
-
-        if self.after_id is not None:
-
-            self.after_cancel(self.after_id)
-            self.after_id = None
-
-        self.start_button.configure(
-            state="normal"
-        )
-
-        self.stop_button.configure(
-            state="disabled"
-        )
-
-        self.header_status.configure(
-            text="● NOT MONITORING",
-            text_color=MUTED
-        )
-
-        self.sidebar_status.configure(
-            text="● Standby",
-            text_color=MUTED
-        )
-
-        print("Smart Charge Guardian monitoring stopped.")
-
-    # ==========================================
-    # CHARGING HISTORY WINDOW
-    # ==========================================
-
-    def open_history(self):
-
-        # If the history window is already open, bring it forward.
-        if hasattr(self, "history_window"):
-            if self.history_window.winfo_exists():
-                self.history_window.lift()
-                self.history_window.focus_force()
-                self.load_history_data()
-                return
-
-        self.history_window = ctk.CTkToplevel(self)
-        self.history_window.title("Charging History - Smart Charge Guardian")
-        self.history_window.geometry("950x650")
-        self.history_window.minsize(800, 550)
-        self.history_window.configure(fg_color=BG)
-
-        # Window heading
-        ctk.CTkLabel(
-            self.history_window,
-            text="Charging History",
-            font=("Arial", 27, "bold"),
-            text_color=TEXT
-        ).pack(anchor="w", padx=25, pady=(20, 5))
+        page.grid(row=0, column=0, sticky="nsew")
+        page.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
-            self.history_window,
-            text="Review your recorded battery activity",
-            font=("Arial", 13),
+            page,
+            text="Battery activity insights",
+            font=("Segoe UI", 15),
             text_color=MUTED
-        ).pack(anchor="w", padx=25, pady=(0, 15))
+        ).pack(anchor="w", pady=(0, 15))
 
-        # Graph container
-        self.history_chart_frame = ctk.CTkFrame(
-            self.history_window,
+        chart_card = ctk.CTkFrame(
+            page,
             fg_color=CARD,
-            corner_radius=15
+            corner_radius=18
         )
-        self.history_chart_frame.pack(
+
+        chart_card.pack(
             fill="both",
             expand=True,
-            padx=25,
-            pady=10
+            pady=(0, 15)
         )
-
-        self.history_figure = Figure(
-            figsize=(8, 3),
-            dpi=100,
-            facecolor=CARD
-        )
-
-        self.history_axis = self.history_figure.add_subplot(111)
-        self.history_canvas = FigureCanvasTkAgg(
-            self.history_figure,
-            master=self.history_chart_frame
-        )
-
-        self.history_canvas.get_tk_widget().pack(
-            fill="both",
-            expand=True,
-            padx=10,
-            pady=10
-        )
-
-        # Table heading
-        ctk.CTkLabel(
-            self.history_window,
-            text="Recent Battery Records",
-            font=("Arial", 17, "bold"),
-            text_color=TEXT
-        ).pack(anchor="w", padx=25, pady=(12, 5))
-
-        # Table container
-        table_frame = ctk.CTkFrame(
-            self.history_window,
-            fg_color=CARD,
-            corner_radius=12
-        )
-        table_frame.pack(
-            fill="both",
-            expand=True,
-            padx=25,
-            pady=5
-        )
-
-        columns = (
-            "date",
-            "time",
-            "percentage",
-            "status"
-        )
-
-        style = ttk.Style()
-        style.theme_use("default")
-        style.configure(
-            "Treeview",
-            background=CARD,
-            foreground=TEXT,
-            fieldbackground=CARD,
-            rowheight=28,
-            font=("Arial", 10)
-        )
-        style.configure(
-            "Treeview.Heading",
-            background=CARD_LIGHT,
-            foreground=TEXT,
-            font=("Arial", 10, "bold")
-        )
-        style.map(
-            "Treeview",
-            background=[("selected", ACCENT)],
-            foreground=[("selected", "#101923")]
-        )
-
-        self.history_table = ttk.Treeview(
-            table_frame,
-            columns=columns,
-            show="headings",
-            height=7
-        )
-
-        self.history_table.heading("date", text="Date")
-        self.history_table.heading("time", text="Time")
-        self.history_table.heading("percentage", text="Battery (%)")
-        self.history_table.heading("status", text="Charging Status")
-
-        self.history_table.column("date", width=150, anchor="center")
-        self.history_table.column("time", width=150, anchor="center")
-        self.history_table.column("percentage", width=150, anchor="center")
-        self.history_table.column("status", width=200, anchor="center")
-
-        self.history_table.pack(
-            fill="both",
-            expand=True,
-            padx=10,
-            pady=10
-        )
-
-        # Refresh button
-        ctk.CTkButton(
-            self.history_window,
-            text="↻  Refresh History",
-            width=170,
-            height=38,
-            fg_color=ACCENT,
-            hover_color="#16A77D",
-            text_color="#0B1720",
-            font=("Arial", 12, "bold"),
-            command=self.load_history_data
-        ).pack(pady=(8, 18))
-
-        self.load_history_data()
-
-
-    def load_history_data(self):
-
-        log_file = os.path.join(BASE_DIR, "charging_history.csv")
-
-        # Clear previous table records
-        for item in self.history_table.get_children():
-            self.history_table.delete(item)
-
-        if not os.path.exists(log_file):
-            self.history_axis.clear()
-            self.history_axis.set_title(
-                "No charging history file found",
-                color=TEXT
-            )
-            self.history_canvas.draw()
-            return
 
         records = []
 
         try:
-            with open(log_file, "r", newline="", encoding="utf-8") as file:
-                reader = csv.DictReader(file)
-                records = list(reader)
+
+            if os.path.exists(HISTORY_FILE):
+
+                with open(
+                    HISTORY_FILE,
+                    "r",
+                    newline="",
+                    encoding="utf-8"
+                ) as file:
+
+                    reader = csv.DictReader(file)
+
+                    for row in reader:
+
+                        try:
+                            records.append(
+                                (
+                                    row["Date"] + " " + row["Time"],
+                                    float(row["Battery Percentage"])
+                                )
+                            )
+
+                        except (KeyError, ValueError):
+                            continue
 
         except Exception as error:
-            print("History loading error:", error)
+
+            ctk.CTkLabel(
+                chart_card,
+                text=f"Could not read charging history: {error}",
+                text_color=RED
+            ).pack(pady=30)
+
             return
 
         if not records:
-            self.history_axis.clear()
-            self.history_axis.set_title(
-                "No battery records available yet",
-                color=TEXT
+
+            ctk.CTkLabel(
+                chart_card,
+                text="No charging history available yet.",
+                font=("Segoe UI", 16),
+                text_color=MUTED
+            ).pack(pady=50)
+
+        else:
+
+            records = records[-50:]
+
+            figure = Figure(
+                figsize=(8, 4.2),
+                dpi=100,
+                facecolor=CARD
             )
-            self.history_canvas.draw()
+
+            axis = figure.add_subplot(111)
+            axis.set_facecolor(CARD)
+
+            x_values = list(range(len(records)))
+            y_values = [item[1] for item in records]
+
+            axis.plot(
+                x_values,
+                y_values,
+                color=ACCENT,
+                linewidth=2.5,
+                marker="o",
+                markersize=4
+            )
+
+            axis.set_ylim(0, 105)
+            axis.set_ylabel("Battery Percentage", color=TEXT)
+            axis.set_xlabel("Recent recorded activity", color=TEXT)
+            axis.tick_params(colors=MUTED)
+
+            for spine in axis.spines.values():
+                spine.set_color(CARD_LIGHT)
+
+            axis.grid(True, linestyle="--", alpha=0.2)
+
+            figure.tight_layout()
+
+            canvas = FigureCanvasTkAgg(
+                figure,
+                master=chart_card
+            )
+
+            canvas.draw()
+
+            canvas.get_tk_widget().pack(
+                fill="both",
+                expand=True,
+                padx=15,
+                pady=15
+            )
+
+            ctk.CTkLabel(
+                page,
+                text=f"Showing the latest {len(records)} recorded entries.",
+                font=("Segoe UI", 11),
+                text_color=MUTED
+            ).pack(anchor="w")
+
+        ctk.CTkButton(
+            page,
+            text="Refresh Analytics",
+            width=160,
+            fg_color=ACCENT,
+            text_color="#071B17",
+            command=lambda: self.show_page("Analytics")
+        ).pack(anchor="e", pady=10)
+
+    # ======================================
+    # SETTINGS
+    # ======================================
+
+    def create_settings(self):
+
+        page = ctk.CTkFrame(
+            self.content,
+            fg_color="transparent"
+        )
+
+        page.grid(row=0, column=0, sticky="nsew")
+        page.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            page,
+            text="Application preferences",
+            font=("Segoe UI", 15),
+            text_color=MUTED
+        ).pack(anchor="w", pady=(0, 18))
+
+        settings_card = ctk.CTkFrame(
+            page,
+            fg_color=CARD,
+            corner_radius=18
+        )
+
+        settings_card.pack(fill="x", pady=(0, 18))
+
+        ctk.CTkLabel(
+            settings_card,
+            text="Charging Alert Threshold",
+            font=("Segoe UI", 19, "bold"),
+            text_color=TEXT
+        ).pack(anchor="w", padx=25, pady=(25, 8))
+
+        ctk.CTkLabel(
+            settings_card,
+            text=(
+                "Choose the battery percentage at which "
+                "Smart Charge Guardian alerts you."
+            ),
+            font=("Segoe UI", 12),
+            text_color=MUTED
+        ).pack(anchor="w", padx=25)
+
+        self.threshold_display = ctk.CTkLabel(
+            settings_card,
+            text=f"{self.threshold}%",
+            font=("Segoe UI", 42, "bold"),
+            text_color=ACCENT
+        )
+
+        self.threshold_display.pack(pady=(25, 10))
+
+        self.threshold_slider = ctk.CTkSlider(
+            settings_card,
+            from_=50,
+            to=100,
+            number_of_steps=50,
+            width=450,
+            progress_color=ACCENT,
+            button_color=ACCENT,
+            button_hover_color="#17A982",
+            command=self.preview_threshold
+        )
+
+        self.threshold_slider.set(self.threshold)
+        self.threshold_slider.pack(pady=10)
+
+        ctk.CTkLabel(
+            settings_card,
+            text="50%                                  100%",
+            font=("Segoe UI", 11),
+            text_color=MUTED
+        ).pack(pady=(0, 20))
+
+        ctk.CTkButton(
+            settings_card,
+            text="Save Threshold",
+            width=180,
+            height=42,
+            fg_color=ACCENT,
+            hover_color="#17A982",
+            text_color="#071B17",
+            font=("Segoe UI", 13, "bold"),
+            command=self.save_threshold
+        ).pack(pady=(0, 15))
+
+        self.settings_message = ctk.CTkLabel(
+            settings_card,
+            text="",
+            font=("Segoe UI", 12),
+            text_color=ACCENT
+        )
+
+        self.settings_message.pack(pady=(0, 20))
+
+        info_card = ctk.CTkFrame(
+            page,
+            fg_color=CARD,
+            corner_radius=18
+        )
+
+        info_card.pack(fill="x")
+
+        ctk.CTkLabel(
+            info_card,
+            text="Background Monitoring",
+            font=("Segoe UI", 17, "bold"),
+            text_color=TEXT
+        ).pack(anchor="w", padx=25, pady=(20, 8))
+
+        ctk.CTkLabel(
+            info_card,
+            text=(
+                "The background monitor runs independently "
+                "of this dashboard. It handles charging alerts, "
+                "sound notifications and battery history logging."
+            ),
+            font=("Segoe UI", 12),
+            text_color=MUTED,
+            wraplength=650,
+            justify="left"
+        ).pack(anchor="w", padx=25, pady=(0, 20))
+
+    # ======================================
+    # THRESHOLD PREVIEW
+    # ======================================
+
+    def preview_threshold(self, value):
+
+        if self.threshold_display is None:
             return
 
-        # Display the latest 15 records in the table
-        for record in reversed(records[-15:]):
-            self.history_table.insert(
-                "",
-                "end",
-                values=(
-                    record.get("Date", ""),
-                    record.get("Time", ""),
-                    record.get("Battery Percentage", ""),
-                    record.get("Charging Status", "")
-                )
+        selected = round(float(value))
+
+        self.threshold_display.configure(
+            text=f"{selected}%"
+        )
+
+        if self.settings_message is not None:
+            self.settings_message.configure(text="")
+
+    # ======================================
+    # SAVE THRESHOLD
+    # ======================================
+
+    def save_threshold(self):
+
+        try:
+
+            selected = round(
+                float(self.threshold_slider.get())
             )
 
-        # Plot the latest 50 battery readings
-        graph_records = records[-50:]
-        percentages = []
-        time_labels = []
+            # Save setting to settings.json
+            save_charge_limit(selected)
 
-        for record in graph_records:
-            try:
-                percentages.append(
-                    float(record["Battery Percentage"])
+            self.threshold = selected
+
+            # Update only the currently active Settings page.
+            if self.current_page == "Settings":
+                self.settings_message.configure(
+                    text=f"Threshold successfully saved: {selected}%",
+                    text_color=ACCENT
                 )
-                time_labels.append(
-                    record["Time"]
+
+            # Do not update destroyed Overview widgets.
+            if (
+                self.current_page == "Overview"
+                and self.threshold_value is not None
+            ):
+                self.threshold_value.configure(
+                    text=f"{selected}%"
                 )
-            except (ValueError, KeyError):
-                continue
 
-        self.history_axis.clear()
-        self.history_axis.set_facecolor(CARD)
+        except Exception as error:
 
-        self.history_axis.plot(
-            range(len(percentages)),
-            percentages,
-            color="#20C997",
-            marker="o",
-            markersize=4,
-            linewidth=2
-        )
+            if self.settings_message is not None:
+                self.settings_message.configure(
+                    text=f"Could not save setting: {error}",
+                    text_color=RED
+                )
 
-        self.history_axis.set_title(
-            "Battery Percentage Over Time",
-            color=TEXT,
-            fontsize=13,
-            pad=12
-        )
+    # ======================================
+    # CLOCK
+    # ======================================
 
-        self.history_axis.set_ylabel(
-            "Battery Percentage (%)",
-            color=TEXT
-        )
+    def update_clock(self):
 
-        self.history_axis.set_xlabel(
-            "Recorded Readings",
-            color=TEXT
-        )
+        if not self.dashboard_running:
+            return
 
-        self.history_axis.set_ylim(0, 105)
-        self.history_axis.tick_params(colors=TEXT)
-        self.history_axis.grid(
-            True,
-            linestyle="--",
-            alpha=0.2
-        )
-
-        # Show a selection of time labels to avoid crowding
-        if time_labels:
-            step = max(1, len(time_labels) // 8)
-            positions = list(range(0, len(time_labels), step))
-
-            self.history_axis.set_xticks(positions)
-            self.history_axis.set_xticklabels(
-                [time_labels[i] for i in positions],
-                rotation=30,
-                ha="right",
-                color=TEXT,
-                fontsize=8
+        self.clock_label.configure(
+            text=datetime.now().strftime(
+                "%d %B %Y  |  %I:%M:%S %p"
             )
+        )
 
-        for spine in self.history_axis.spines.values():
-            spine.set_color(MUTED)
+        self.clock_id = self.after(
+            1000,
+            self.update_clock
+        )
 
-        self.history_figure.tight_layout()
-        self.history_canvas.draw()
-
-    # ==========================================
+    # ======================================
     # CLOSE APPLICATION
-    # ==========================================
+    # ======================================
 
     def close_application(self):
 
-        self.monitoring = False
+        self.dashboard_running = False
 
         if self.after_id is not None:
-            self.after_cancel(self.after_id)
-            self.after_id = None
+            try:
+                self.after_cancel(self.after_id)
+            except Exception:
+                pass
 
-        winsound.PlaySound(
-            None,
-            winsound.SND_PURGE
-        )
+        if self.clock_id is not None:
+            try:
+                self.after_cancel(self.clock_id)
+            except Exception:
+                pass
 
         self.destroy()
 
 
 # ==========================================
-# RUN APPLICATION
+# START APPLICATION
 # ==========================================
 
 if __name__ == "__main__":
